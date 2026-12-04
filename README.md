@@ -4,7 +4,10 @@ Ephemeral root for Samsung S21 (locked bootloader) via DirtyFrag (CVE-2026-43284
 plus a working KernelSU stack. Based on [diabl0w/DFRoot](https://github.com/diabl0w/DFRoot)
 (`@diabl0w github/xda`); S21 port and everything below by the fork.
 
-<img src="docs/ss.jpeg" width="270" alt="KernelSU working">
+<p>
+<img src="docs/ss-app.webp" width="240" alt="DirtyFrag app">
+<img src="docs/ss-kernelsu.webp" width="240" alt="KernelSU working">
+</p>
 
 Current target (default profile in `scripts/firmware.conf`):
 
