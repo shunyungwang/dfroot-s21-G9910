@@ -161,7 +161,8 @@ symbol scan) is discovered at runtime and is build-agnostic.
 
    `build-kko.sh` reads `scripts/manager-signing.env` automatically: the LKM
    only recognises a manager APK signed with that certificate (currently the
-   Android debug key of the machine that built `KernelSU_G9910-V1.0_32601.apk`).
+   Android debug key of the machine that built
+   `KernelSU_samsung-g9910-v2.2_32601.apk`).
    Re-signing the manager with another key means updating that file and
    rebuilding the LKM.
 
@@ -183,7 +184,9 @@ symbol scan) is discovered at runtime and is build-agnostic.
   reports the same `KERNEL_SU_UAPI_VERSION = 5` as `KernelSU-NEW/uapi`:
   scoped su-session driver fd (anon inode `[ksu_driver_su]`, installed after a
   successful `su` exec, gates the `allow_su_session` ioctls), `EVENT_SERVICES`
-  (returns 1 to start services, 0 when they already ran), and the
+  (always answered "skip": `mrun.sh` owns the services stage, and letting
+  ksud start them a second time has been seen to end in a watchdog reset),
+  and the
   `KSU_FEATURE_FLAG_*` bits. UAPI 4's bundled flag stays unset — this is an
   LKM, which is what the manager should report.
 - **`mrun.sh`** (device: `/data/adb/ksu/mrun.sh`): Magisk-style module runner —
@@ -191,14 +194,19 @@ symbol scan) is discovered at runtime and is build-agnostic.
   `/system_ext/bin` su+busybox mirror for bare-`su` in every shell.
 - **`ksudshim.sh`**: manager-compatible `ksud` CLI over mrun (install/enable/
   disable/uninstall/action). `feature save` and friends are stubs (no daemon).
-- **Manager**: built from `KernelSU-NEW/manager` (versionCode 32601,
-  versionName `G9910-V1.0`, Compose UI, compileSdk 37) and signed with
+- **Manager**: built from `KernelSU-samsung-v2.2/manager` (versionCode 32601,
+  versionName `samsung-g9910-v2.2`, Compose UI, compileSdk 37) and signed with
   `~/.android/debug.keystore` — the certificate `manager-signing.env` pins,
-  so `kernel-ksu` accepts it. Ships `libksud.so` built from
-  `KernelSU-NEW/userspace/ksud` by `scripts/build-ksud.sh`; the same binary
-  (unstripped) is `app/src/main/assets/ksud`, which `Load KernelSU` deploys to
-  `/data/adb/ksu/bin/ksud`, so both stay on one version. The older
-  `manager/` tree is the previous generation, kept for reference.
+  so `kernel-ksu` accepts it. `KsuCli.createRootShell()` runs
+  `nativeLibraryDir/libksud.so debug su`, so ksud is bundled as
+  `app/src/main/jniLibs/arm64-v8a/libksud.so` (stripped, with
+  `useLegacyPackaging` so it is extracted to disk); its fallback is a plain
+  `su`, which this manager cannot use because the root shell must come from
+  the driver fd. The same binary, unstripped, is `app/src/main/assets/ksud`
+  (both built from `KernelSU-samsung-v2.2/userspace` by
+  `scripts/build-ksud.sh`), which `Load KernelSU` deploys to
+  `/data/adb/ksu/bin/ksud` and symlinks to `/data/adb/ksud`. The older `manager/`
+  and `KernelSU-NEW/` trees are previous generations, kept for reference.
 - **Boot chain**: BOOT_COMPLETED posts a full-screen notification only — exploit
   and load run *exclusively* with the activity window open (background load =
   panic/Odin risk). Foreground guard aborts `insmod` if the window closes.
@@ -207,14 +215,14 @@ symbol scan) is discovered at runtime and is build-agnostic.
 
 - `dfmod/` — stager sources.
 - `kernel-ksu/` — KernelSU LKM source.
-- `KernelSU-NEW/` — current manager + kernel + userspace sources; the shipped
-  manager APK comes from `KernelSU-NEW/manager`. Build steps (all required on
-  a Windows checkout):
+- `KernelSU-samsung-v2.2/` — current manager + kernel + userspace sources; the
+  shipped manager APK comes from `KernelSU-samsung-v2.2/manager`. Build steps
+  (all required on a Windows checkout):
 
   ```sh
   bash scripts/build-ksud.sh        # WSL: builds aarch64 ksud -> libksud.so
-  cd KernelSU-NEW/manager
-  export KSU_MANAGER_VERSION_CODE=32601 KSU_MANAGER_VERSION_NAME=G9910-V1.0
+  cd KernelSU-samsung-v2.2/manager
+  export KSU_MANAGER_VERSION_CODE=32601 KSU_MANAGER_VERSION_NAME=samsung-g9910-v2.2
   ./gradlew :app:assembleRelease --no-daemon \
     -PKEYSTORE_FILE=$HOME/.android/debug.keystore -PKEYSTORE_PASSWORD=android \
     -PKEY_ALIAS=androiddebugkey -PKEY_PASSWORD=android

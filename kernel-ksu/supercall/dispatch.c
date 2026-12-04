@@ -136,16 +136,11 @@ static int do_report_event(void __user *arg)
     }
     case EVENT_SERVICES: {
         /* UAPI 5: ksud asks whether it should start userspace services now.
-         * Return 1 to start, 0 when they already ran in this boot. */
-        static bool services_started = false;
-
-        if (services_started) {
-            pr_info("services already started, skipping\n");
-            return 0;
-        }
-        services_started = true;
-        pr_info("services triggered\n");
-        return 1;
+         * Return 0 (skip): on this port mrun.sh owns module mounts/services,
+         * and letting ksud start them a second time has been observed to end
+         * in a watchdog reset minutes after root. */
+        pr_info("services: skipped (handled by mrun)\n");
+        return 0;
     }
     default:
         break;
