@@ -8,7 +8,7 @@
  * kernel tree (vermagic/modversions/ABI) — that part is per-build.
  *  1. Scan for "kallsyms_lookup_name+0x0/" via sprint_symbol: pass 1
  *     centers on &sprint_symbol +/-2MB (same-file delta is KBs on all
- *     5.4 Samsung builds), pass 2 falls back to the HZC2 anchor.
+ *     5.4 Samsung builds), pass 2 falls back to the profile anchor.
  *  2. kln("selinux_state") -> write 0 (data access, CFI-free).
  *  3. kln("selinux_enforcing") -> write 0 (the global int HZC2 reads).
  *  4. UMH REMOVED: bare calls pass CFI (proven: resolve+rc=0)
@@ -57,11 +57,20 @@ typedef int (*fclose_t)(struct file *filp, void *id);
 
 /* Pass-1 sweep base: fixed Samsung 5.4 qgki link base (KASLR slide is
  * applied on top; sweep covers 64MB upward, so per-build text drift and
- * KASLR both fit inside the window). */
-#define KLN_TEXT_BASE	0xffffffc010000000UL
-/* Pass-2 fallback anchor only (v1 per-device scan center, HZC2
- * vmlinux.elf); used only when the fixed-base sweep misses. */
-#define KLN_FILE	0xffffffc0102f860cUL
+ * KASLR both fit inside the window). Overridable per firmware profile:
+ * scripts/firmware.conf -> -DS21_KLN_TEXT_BASE=... */
+#ifndef S21_KLN_TEXT_BASE
+#define S21_KLN_TEXT_BASE 0xffffffc010000000UL
+#endif
+/* Pass-2 fallback anchor only (v1 per-device scan center); used only when
+ * the fixed-base sweep misses. Reads through sprint_symbol only, so a
+ * stale anchor cannot corrupt anything. Overridable:
+ * -DS21_KLN_FILE_ADDR=... */
+#ifndef S21_KLN_FILE_ADDR
+#define S21_KLN_FILE_ADDR 0xffffffc0102f860cUL
+#endif
+#define KLN_TEXT_BASE	((unsigned long)S21_KLN_TEXT_BASE)
+#define KLN_FILE	((unsigned long)S21_KLN_FILE_ADDR)
 #define SCAN_DOWN	(1UL << 20)
 #define SCAN_UP		(16UL << 20)
 #define SCAN_STRIDE	4UL
@@ -88,7 +97,7 @@ static int name_is(const char *buf, const char *want)
  * anchor needed. CFI caveat prevents anchoring on &sprint_symbol:
  * the module resolves it to a jump-table stub in .rodata.cfi_jt which
  * can sit ~70MB away from kernel text (verified: 76.8MB delta).
- * Pass 2: legacy HZC2 anchor fallback for exotic builds. */
+ * Pass 2: legacy per-build anchor fallback for exotic builds. */
 static unsigned long kln_scan(unsigned long base, unsigned long len)
 {
 	unsigned long a, j;

@@ -1,16 +1,29 @@
 #!/usr/bin/env bash
 # Run kbuild with the compiler reported by the connected stock S21.
+# Target build comes from scripts/firmware.conf (S21_FIRMWARE=..., default
+# G9910ZHSGHZB1); the kernel tree and LOCALVERSION must match it exactly.
 # Usage: bash scripts/kernel-make.sh olddefconfig
 #        bash scripts/kernel-make.sh modules_prepare
 set -euo pipefail
 
 S21_ROOT="${S21_ROOT_OVERRIDE:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
-S21_KERNEL="$S21_ROOT/kernel-G991BXXSJHZC2"
-S21_OUT="$S21_ROOT/out/stock-prepare"
-S21_CLANG="$S21_ROOT/toolchains/clang-r383902/bin"
-S21_GNU="$S21_ROOT/toolchains/aarch64-gcc-4.9/bin"
-S21_GNU32="$S21_ROOT/toolchains/arm-gcc-4.9/bin"
-S21_HOST="$S21_ROOT/toolchains/host-tools/usr"
+. "$S21_ROOT/scripts/firmware.conf"
+S21_KERNEL="$S21_KERNEL_TREE"
+# Where the kernel tree was configured/built. Reuse the same O for an
+# already-built tree (Module.symvers + generated headers must match it).
+S21_OUT="${S21_OUT_DIR:-$S21_ROOT/out/stock-prepare}"
+
+[ -d "$S21_KERNEL" ] || {
+    echo "kernel tree missing: $S21_KERNEL" >&2
+    echo "  (profile $S21_PDA; put the matching source tree there or set S21_KERNEL_TREE)" >&2
+    exit 1
+}
+echo "-- firmware: $S21_MODEL $S21_PDA, vermagic $S21_EXPECTED_VERMAGIC" >&2
+S21_TOOLCHAINS="${S21_TOOLCHAINS_DIR:-$S21_ROOT/toolchains}"
+S21_CLANG="$S21_TOOLCHAINS/clang-r383902/bin"
+S21_GNU="$S21_TOOLCHAINS/aarch64-gcc-4.9/bin"
+S21_GNU32="$S21_TOOLCHAINS/arm-gcc-4.9/bin"
+S21_HOST="$S21_TOOLCHAINS/host-tools/usr"
 
 export PATH="$S21_CLANG:$S21_GNU:$S21_GNU32:$S21_HOST/bin:$PATH"
 export BISON_PKGDATADIR="$S21_HOST/share/bison"
@@ -26,5 +39,6 @@ exec make -C "$S21_KERNEL" O="$S21_OUT" \
     CROSS_COMPILE="$S21_GNU/aarch64-linux-android-" \
     CROSS_COMPILE_COMPAT="$S21_GNU32/arm-linux-androideabi-" \
     CLANG_TRIPLE=aarch64-linux-gnu- \
-    LOCALVERSION=-30958140-abG991BXXSJHZC2 \
+    LOCALVERSION="$S21_LOCALVERSION" \
+    KCFLAGS="$S21_KCFLAGS" \
     "$@"

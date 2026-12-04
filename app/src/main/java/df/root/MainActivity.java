@@ -12,7 +12,10 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.core.os.LocaleListCompat;
 
 import df.root.databinding.ActivityMainBinding;
 
@@ -69,12 +72,13 @@ public class MainActivity extends AppCompatActivity implements IReporter {
         setContentView(binding.getRoot());
         setSupportActionBar(binding.toolbar);
         // Baslik koddan (layout onbelleklerine karsi garanti):
-        // "DFRoot for S21" + baz firmware kucuk puntoyla.
+        // "DirtyFrag for S21" + calisan firmware kucuk puntoyla
+        // (Build.DISPLAY = Samsung PDA, yani gercek build adi).
         if (getSupportActionBar() != null) {
             android.text.SpannableStringBuilder sb =
-                    new android.text.SpannableStringBuilder("DFRoot for S21  ");
+                    new android.text.SpannableStringBuilder(getString(R.string.title_prefix));
             int start = sb.length();
-            sb.append("(G991BXXSJHZC2)");
+            sb.append("(").append(Build.DISPLAY).append(")");
             sb.setSpan(new android.text.style.RelativeSizeSpan(0.6f),
                     start, sb.length(),
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -82,7 +86,19 @@ public class MainActivity extends AppCompatActivity implements IReporter {
                     start, sb.length(),
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             getSupportActionBar().setTitle(sb);
-            getSupportActionBar().setSubtitle("(@diabl0w github/xda)");
+            getSupportActionBar().setSubtitle(R.string.title_subtitle);
+        }
+        setupLanguageButton();
+
+        // Firmware guard: vermagic and every stored kernel address in this
+        // port belong to ONE stock build (scripts/firmware.conf). Say which
+        // build is running instead of trusting the packaged strings.
+        if (!BuildConfig.EXPECTED_PDA.equals(Build.DISPLAY)
+                || !BuildConfig.EXPECTED_MODEL.equals(Build.MODEL)) {
+            report(getString(R.string.firmware_warn, BuildConfig.EXPECTED_MODEL,
+                    BuildConfig.EXPECTED_PDA, Build.MODEL, Build.DISPLAY));
+        } else {
+            report(getString(R.string.firmware_match, Build.MODEL, Build.DISPLAY));
         }
 
         // o1s: same-boot reruns allowed (worker unlinks stale
@@ -102,7 +118,7 @@ public class MainActivity extends AppCompatActivity implements IReporter {
                 try {
                     ExploitRunner.loadKsu(this, this);
                 } catch (Exception e) {
-                    report("loadKsu FAILED: " + e + "\n");
+                    report(getString(R.string.toast_load_failed, String.valueOf(e)) + "\n");
                 } finally {
                     mMain.post(() -> binding.btnKsu.setEnabled(true));
                 }
@@ -197,7 +213,7 @@ public class MainActivity extends AppCompatActivity implements IReporter {
         if (!ready) {
             report("autoboot: exploit FAILED (no /dev/df in 180s, rc=" + rcBox[0] + ")\n");
             mMain.post(() ->
-                Toast.makeText(this, "Autoboot: exploit failed", Toast.LENGTH_LONG).show());
+                Toast.makeText(this, R.string.toast_autoboot_failed, Toast.LENGTH_LONG).show());
             return;
         }
         if (!foreground) {
@@ -222,13 +238,47 @@ public class MainActivity extends AppCompatActivity implements IReporter {
         }
     }
 
+    /* In-app language switch (English / 繁體中文). AppCompat persists the
+     * choice (AppLocalesMetadataHolderService with autoStoreLocales in the
+     * manifest) and recreates this activity, so onCreate re-reads the
+     * strings and relabels the button. */
+    private boolean isChinese() {
+        LocaleListCompat locales = AppCompatDelegate.getApplicationLocales();
+        String tag = locales.isEmpty()
+                ? java.util.Locale.getDefault().toLanguageTag()
+                : locales.get(0).toLanguageTag();
+        return tag != null && tag.startsWith("zh");
+    }
+
+    private void setupLanguageButton() {
+        binding.btnLang.setText(isChinese()
+                ? R.string.lang_tag_zh : R.string.lang_tag_en);
+        binding.btnLang.setOnClickListener(v -> showLanguageDialog());
+    }
+
+    private void showLanguageDialog() {
+        final String[] tags = {"en", "zh-TW"};
+        String[] labels = {getString(R.string.lang_english),
+                           getString(R.string.lang_chinese)};
+        int checked = isChinese() ? 1 : 0;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.lang_title)
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    AppCompatDelegate.setApplicationLocales(
+                            LocaleListCompat.forLanguageTags(tags[which]));
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
     private void runExploit(boolean softReboot) {
         try {
             int rc = ExploitRunner.run(this, this, softReboot, false);
-            String msg = rc == 0 ? "DFRoot: SUCCESS"
-                       : rc == 1 ? "DFRoot FAILED: ksud exited with error"
-                       : rc == 2 ? "DFRoot FAILED: check logs"
-                       : "DFRoot FAILED: failed to patch files";
+            String msg = rc == 0 ? getString(R.string.toast_success)
+                       : rc == 1 ? getString(R.string.toast_fail_ksud)
+                       : rc == 2 ? getString(R.string.toast_fail_logs)
+                       : getString(R.string.toast_fail_patch);
             String sudrc = ExploitRunner.readSudrc();
             if (sudrc != null) report("sudrc(exec errno): " + sudrc + "\n");
             mMain.post(() -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show());

@@ -1,4 +1,52 @@
-<resources>
-    <style name="Base.Theme.DirtyFrag" parent="Theme.Material3.DayNight.NoActionBar" />
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Base.Theme.DirtyFrag" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/df_primary</item>
+        <item name="colorOnPrimary">@color/df_on_primary</item>
+        <item name="colorPrimaryContainer">@color/df_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/df_on_primary_container</item>
+        <item name="colorSecondary">@color/df_secondary</item>
+        <item name="colorOnSecondary">@color/df_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/df_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/df_on_secondary_container</item>
+        <item name="android:colorBackground">@color/df_surface</item>
+        <item name="colorSurface">@color/df_surface</item>
+        <item name="colorOnSurface">@color/df_on_surface</item>
+        <item name="colorSurfaceVariant">@color/df_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/df_on_surface_variant</item>
+        <item name="colorOutline">@color/df_outline</item>
+        <item name="colorError">@color/df_error</item>
+        <item name="android:statusBarColor">@color/df_surface</item>
+        <item name="android:navigationBarColor">@color/df_surface</item>
+    </style>
+
     <style name="Theme.DirtyFrag" parent="Base.Theme.DirtyFrag" />
+
+    <!-- Section label above each card ("START AT BOOT", "DIRTYFRAG") -->
+    <style name="TextAppearance.DirtyFrag.SectionLabel" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:letterSpacing">0.16</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Widget.DirtyFrag.Card" parent="Widget.Material3.CardView.Elevated">
+        <item name="cardCornerRadius">18dp</item>
+        <item name="cardElevation">0dp</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="strokeColor">@color/df_outline_variant</item>
+        <item name="cardBackgroundColor">@color/df_card</item>
+    </style>
+
+    <style name="Widget.DirtyFrag.Button" parent="Widget.Material3.Button">
+        <item name="android:layout_height">52dp</item>
+        <item name="cornerRadius">14dp</item>
+        <item name="android:textAppearance">@style/TextAppearance.Material3.TitleSmall</item>
+        <item name="android:letterSpacing">0.02</item>
+    </style>
+
+    <style name="Widget.DirtyFrag.Button.Outlined" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:layout_height">52dp</item>
+        <item name="cornerRadius">14dp</item>
+        <item name="android:textAppearance">@style/TextAppearance.Material3.TitleSmall</item>
+    </style>
 </resources>

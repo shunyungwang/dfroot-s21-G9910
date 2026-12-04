@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DirtyFrag</string>
+
+    <string name="title_prefix">DirtyFrag S21 版  </string>
+    <string name="title_subtitle">Shunyung Wang  ·  @diabl0w</string>
+
+    <string name="section_boot">開機自動執行</string>
+    <string name="switch_run_boot">開機時執行</string>
+    <string name="switch_auto_soft_reboot">自動軟重開機</string>
+
+    <string name="section_exploit">DirtyFrag  ·  CVE-2026-43284</string>
+    <string name="exploit_desc">S21 的臨時 root。先啟動漏洞利用，成功後再載入 KernelSU。</string>
+    <string name="btn_launch_root">啟動 Root</string>
+    <string name="btn_load_ksu">載入 KernelSU</string>
+    <string name="hint_shell">輸入指令，例如 id</string>
+    <string name="btn_run_root">以 root 執行</string>
+
+    <string name="console_title">主控台</string>
+    <string name="console_meta">可選取</string>
+    <string name="credit">DirtyFrag for S21 · Shunyung Wang</string>
+
+    <string name="lang_title">語言</string>
+    <string name="lang_english">English</string>
+    <string name="lang_chinese">繁體中文</string>
+    <string name="lang_tag_en">EN</string>
+    <string name="lang_tag_zh">繁中</string>
+
+    <string name="firmware_match">韌體：%1$s / %2$s（設定檔相符）\n</string>
+    <string name="firmware_warn">警告：本版是為 %1$s / %2$s 建置，但這台裝置是 %3$s / %4$s\n  預期 vermagic 不符（insmod 會回 ENOEXEC），\n  本版的核心位址一律視為未經驗證。\n</string>
+
+    <string name="toast_success">DFRoot：成功</string>
+    <string name="toast_fail_ksud">DFRoot 失敗：ksud 結束碼非 0</string>
+    <string name="toast_fail_logs">DFRoot 失敗：請查看日誌</string>
+    <string name="toast_fail_patch">DFRoot 失敗：檔案修補失敗</string>
+    <string name="toast_autoboot_failed">開機自動執行：漏洞利用失敗</string>
+    <string name="toast_load_failed">載入 KernelSU 失敗：%1$s</string>
+
+    <string name="notif_channel">DFRoot 開機</string>
+    <string name="notif_title">DFRoot：需要 root</string>
+    <string name="notif_text">點一下：執行漏洞利用並載入 KernelSU</string>
+</resources>

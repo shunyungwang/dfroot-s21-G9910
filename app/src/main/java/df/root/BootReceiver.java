@@ -40,7 +40,8 @@ public class BootReceiver extends BroadcastReceiver implements IReporter {
             NotificationManager nm =
                     (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
             NotificationChannel ch = new NotificationChannel(
-                    CHANNEL_ID, "DFRoot boot", NotificationManager.IMPORTANCE_HIGH);
+                    CHANNEL_ID, context.getString(R.string.notif_channel),
+                    NotificationManager.IMPORTANCE_HIGH);
             nm.createNotificationChannel(ch);
 
             Intent act = new Intent(context, MainActivity.class);
@@ -54,8 +55,8 @@ public class BootReceiver extends BroadcastReceiver implements IReporter {
 
             Notification notif = new Notification.Builder(context, CHANNEL_ID)
                     .setSmallIcon(android.R.drawable.stat_sys_warning)
-                    .setContentTitle("DFRoot: root required")
-                    .setContentText("Tap: run exploit + load KernelSU")
+                    .setContentTitle(context.getString(R.string.notif_title))
+                    .setContentText(context.getString(R.string.notif_text))
                     .setContentIntent(pi)
                     .setFullScreenIntent(pi, true)
                     .setAutoCancel(true)

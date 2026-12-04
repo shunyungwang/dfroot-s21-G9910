@@ -13,6 +13,11 @@ android {
         versionCode = 3
         versionName = "3.0"
 
+        // Keep in sync with scripts/firmware.conf: the app warns at runtime
+        // when the connected device is not the build the port was made for.
+        buildConfigField("String", "EXPECTED_MODEL", "\"SM-G9910\"")
+        buildConfigField("String", "EXPECTED_PDA", "\"G9910ZHSGHZB1\"")
+
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

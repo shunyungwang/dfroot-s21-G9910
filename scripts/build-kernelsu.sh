@@ -5,7 +5,10 @@ set -euo pipefail
 # (repo dista 2GB toolchain tasimaz; yanina S21/toolchains koy
 # ya da override ver).
 S21_ROOT="${S21_ROOT_OVERRIDE:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
-S21_MODULE="$S21_ROOT/work/KernelSU-v3.2.5/kernel"
+# In-repo LKM source (see README layout); fall back to a sibling KernelSU
+# checkout for setups that carry one outside the repo.
+S21_MODULE="${S21_MODULE_OVERRIDE:-$S21_ROOT/kernel-ksu}"
+[ -d "$S21_MODULE" ] || S21_MODULE="$S21_ROOT/work/KernelSU-v3.2.5/kernel"
 exec bash "$S21_ROOT/scripts/kernel-make.sh" \
     M="$S21_MODULE" src="$S21_MODULE" \
     CONFIG_KSU=m CONFIG_KSU_S21_54=y \

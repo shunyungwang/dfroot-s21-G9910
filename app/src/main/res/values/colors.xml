@@ -2,4 +2,30 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- DirtyFrag palette (day) -->
+    <color name="df_primary">#00695C</color>
+    <color name="df_on_primary">#FFFFFFFF</color>
+    <color name="df_primary_container">#9DF2E0</color>
+    <color name="df_on_primary_container">#002019</color>
+    <color name="df_secondary">#4A635C</color>
+    <color name="df_on_secondary">#FFFFFFFF</color>
+    <color name="df_secondary_container">#CDE8DF</color>
+    <color name="df_on_secondary_container">#06201A</color>
+    <color name="df_surface">#F7FAF8</color>
+    <color name="df_on_surface">#191C1B</color>
+    <color name="df_surface_variant">#DBE5E0</color>
+    <color name="df_on_surface_variant">#3F4945</color>
+    <color name="df_outline">#6F7975</color>
+    <color name="df_outline_variant">#BFE5DA</color>
+    <color name="df_card">#FFFFFF</color>
+    <color name="df_input">#F1F6F3</color>
+    <color name="df_error">#BA1A1A</color>
+
+    <!-- Console is dark in both modes -->
+    <color name="df_console_bg">#0B0F14</color>
+    <color name="df_console_head">#131A21</color>
+    <color name="df_console_text">#C7D3DC</color>
+    <color name="df_console_dim">#7C8A96</color>
+    <color name="df_console_accent">#4DD0B1</color>
 </resources>

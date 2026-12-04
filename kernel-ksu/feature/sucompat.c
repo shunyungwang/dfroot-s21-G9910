@@ -29,6 +29,7 @@
 #include <linux/sched.h>
 #include <linux/rcupdate.h>
 #include "ksu_samsung_kdp.h"
+#include "supercall/supercall.h"
 #include "compat/samsung_defex.h"
 #include <linux/binfmts.h>
 #include <linux/dcache.h>
@@ -488,6 +489,13 @@ long ksu_handle_execve_sucompat(const char __user **filename_user, int orig_nr, 
         regs->__PT_PARM3_REG = orig_regs[2];
         regs->__PT_SYSCALL_PARM4_REG = orig_regs[3];
         regs->__PT_PARM5_REG = orig_regs[4];
+    } else {
+        // UAPI 3: only grant the scoped driver capability after the selected
+        // root profile has been applied successfully.
+        int su_fd = ksu_install_su_fd();
+
+        if (su_fd < 0)
+            pr_warn("install su session fd failed: %d\n", su_fd);
     }
     return ret;
 

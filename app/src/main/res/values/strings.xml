@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DirtyFrag</string>
+
+    <string name="title_prefix">DirtyFrag for S21  </string>
+    <string name="title_subtitle">Shunyung Wang  ·  @diabl0w</string>
+
+    <string name="section_boot">Start at boot</string>
+    <string name="switch_run_boot">Run on boot</string>
+    <string name="switch_auto_soft_reboot">Auto soft reboot</string>
+
+    <string name="section_exploit">DirtyFrag  ·  CVE-2026-43284</string>
+    <string name="exploit_desc">Temporary root for the S21. Launch the exploit, then load KernelSU.</string>
+    <string name="btn_launch_root">Launch Root</string>
+    <string name="btn_load_ksu">Load KernelSU</string>
+    <string name="hint_shell">command, e.g. id</string>
+    <string name="btn_run_root">Run as root</string>
+
+    <string name="console_title">Console</string>
+    <string name="console_meta">selectable</string>
+    <string name="credit">DirtyFrag for S21 · Shunyung Wang</string>
+
+    <string name="lang_title">Language</string>
+    <string name="lang_english">English</string>
+    <string name="lang_chinese">繁體中文</string>
+    <string name="lang_tag_en">EN</string>
+    <string name="lang_tag_zh">繁中</string>
+
+    <string name="firmware_match">firmware: %1$s / %2$s (profile match)\n</string>
+    <string name="firmware_warn">WARNING: built for %1$s / %2$s but this device is %3$s / %4$s\n  Expect a vermagic mismatch (insmod ENOEXEC) and treat\n  every kernel address as unverified on this build.\n</string>
+
+    <string name="toast_success">DFRoot: SUCCESS</string>
+    <string name="toast_fail_ksud">DFRoot FAILED: ksud exited with error</string>
+    <string name="toast_fail_logs">DFRoot FAILED: check logs</string>
+    <string name="toast_fail_patch">DFRoot FAILED: failed to patch files</string>
+    <string name="toast_autoboot_failed">Autoboot: exploit failed</string>
+    <string name="toast_load_failed">loadKsu FAILED: %1$s</string>
+
+    <string name="notif_channel">DFRoot boot</string>
+    <string name="notif_title">DFRoot: root required</string>
+    <string name="notif_text">Tap: run exploit + load KernelSU</string>
+</resources>

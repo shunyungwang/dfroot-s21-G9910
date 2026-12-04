@@ -33,5 +33,8 @@ fun getVersionCode(): Int {
 }
 
 fun getVersionName(): String {
-    return getGitDescribe()
+    // o1s: fixed port identity instead of `git describe` (a zip checkout
+    // throws here and a tag name means nothing for this build).
+    System.getenv("KSU_MANAGER_VERSION_NAME")?.takeIf { it.isNotBlank() }?.let { return it }
+    return "G9910-V1.0"
 }

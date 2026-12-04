@@ -19,6 +19,15 @@
 #include "infra/symbol_resolver.h"
 extern bool ksu_no_kprobe;
 
+/* UAPI 3: per-fd permissions carried by an anon-inode private_data context.
+ * A plain manager fd has permissions == 0; the scoped su-session fd ksud
+ * gets after the su exec carries KSU_DRIVER_PERMISSION_SU_SESSION. */
+#define KSU_DRIVER_PERMISSION_SU_SESSION (1UL << 0)
+
+struct ksu_driver_context {
+    unsigned long permissions;
+};
+
 struct ksu_install_fd_tw {
     struct callback_head cb;
     int __user *outp;
@@ -26,13 +35,14 @@ struct ksu_install_fd_tw {
 
 static int anon_ksu_release(struct inode *inode, struct file *filp)
 {
+    kfree(filp->private_data);
     pr_info("ksu fd released\n");
     return 0;
 }
 
 static long anon_ksu_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
-    return ksu_supercall_handle_ioctl(cmd, (void __user *)arg);
+    return ksu_supercall_handle_ioctl(filp, cmd, (void __user *)arg);
 }
 
 static const struct file_operations anon_ksu_fops = {
@@ -42,27 +52,61 @@ static const struct file_operations anon_ksu_fops = {
     .release = anon_ksu_release,
 };
 
-int ksu_install_fd(void)
+static int ksu_install_fd_with_permissions(unsigned int fd_flags, unsigned long permissions)
 {
+    struct ksu_driver_context *context;
+    const char *name;
     struct file *filp;
     int fd;
 
-    fd = get_unused_fd_flags(O_CLOEXEC);
+    context = kzalloc(sizeof(*context), GFP_KERNEL);
+    if (!context)
+        return -ENOMEM;
+
+    context->permissions = permissions;
+    name = permissions & KSU_DRIVER_PERMISSION_SU_SESSION ? "[ksu_driver_su]" : "[ksu_driver]";
+
+    fd = get_unused_fd_flags(fd_flags);
     if (fd < 0) {
         pr_err("ksu_install_fd: failed to get unused fd\n");
+        kfree(context);
         return fd;
     }
 
-    filp = anon_inode_getfile("[ksu_driver]", &anon_ksu_fops, NULL, O_RDWR | O_CLOEXEC);
+    filp = anon_inode_getfile(name, &anon_ksu_fops, context, O_RDWR | O_CLOEXEC);
     if (IS_ERR(filp)) {
         pr_err("ksu_install_fd: failed to create anon inode file\n");
         put_unused_fd(fd);
+        kfree(context);
         return PTR_ERR(filp);
     }
 
     fd_install(fd, filp);
-    pr_info("ksu fd installed: %d for pid %d\n", fd, current->pid);
+    pr_info("ksu %s installed: %d for pid %d\n", name, fd, current->pid);
     return fd;
+}
+
+int ksu_install_fd(void)
+{
+    return ksu_install_fd_with_permissions(O_CLOEXEC, 0);
+}
+
+/* Installed after the exec into ksud so the session can reach the privileged
+ * commands flagged allow_su_session without a full root escape. */
+int ksu_install_su_fd(void)
+{
+    return ksu_install_fd_with_permissions(O_CLOEXEC, KSU_DRIVER_PERMISSION_SU_SESSION);
+}
+
+bool ksu_is_su_session_fd(const struct file *filp)
+{
+    const struct ksu_driver_context *context;
+
+    if (!filp)
+        return false;
+    context = filp->private_data;
+
+    return context && (context->permissions & KSU_DRIVER_PERMISSION_SU_SESSION);
 }
 
 static void ksu_install_fd_tw_func(struct callback_head *cb)

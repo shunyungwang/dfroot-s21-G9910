@@ -58,11 +58,20 @@ struct ksu_lookup_symbol_ctx {
  * exported, so resolve it by scanning for "kallsyms_lookup_name+0x0/"
  * via sprint_symbol (GPL-exported). noinline: keeps the call-result
  * cast shape at every user. Pass 1 is a device-agnostic fixed-base sweep;
- * pass 2 is the old per-build neighborhood fallback. */
+ * pass 2 is the old per-build neighborhood fallback. Addresses are
+ * profile-supplied (scripts/firmware.conf), read-only scan either way. */
 extern int sprint_symbol(char *buffer, unsigned long address);
 
-#define SCAN_KLN_TEXT_BASE	0xffffffc010000000UL
-#define SCAN_KLN_FILE	0xffffffc0102f860cUL
+/* Per-build values come from scripts/firmware.conf via KCFLAGS; the
+ * defaults are the Samsung 5.4 qgki link base and the audited anchor. */
+#ifndef S21_KLN_TEXT_BASE
+#define S21_KLN_TEXT_BASE 0xffffffc010000000UL
+#endif
+#ifndef S21_KLN_FILE_ADDR
+#define S21_KLN_FILE_ADDR 0xffffffc0102f860cUL
+#endif
+#define SCAN_KLN_TEXT_BASE	((unsigned long)S21_KLN_TEXT_BASE)
+#define SCAN_KLN_FILE	((unsigned long)S21_KLN_FILE_ADDR)
 #define SCAN_KLN_DOWN	(1UL << 20)
 #define SCAN_KLN_UP	(16UL << 20)
 static unsigned long ksu_scan_kln_addr;

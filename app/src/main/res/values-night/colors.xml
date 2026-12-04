@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- DirtyFrag palette (night) -->
+    <color name="df_primary">#68F6D6</color>
+    <color name="df_on_primary">#00382E</color>
+    <color name="df_primary_container">#005143</color>
+    <color name="df_on_primary_container">#8EF8DA</color>
+    <color name="df_secondary">#B1CCC3</color>
+    <color name="df_on_secondary">#1C352E</color>
+    <color name="df_secondary_container">#334B44</color>
+    <color name="df_on_secondary_container">#CDE8DF</color>
+    <color name="df_surface">#0E1513</color>
+    <color name="df_on_surface">#DDE4E1</color>
+    <color name="df_surface_variant">#3F4946</color>
+    <color name="df_on_surface_variant">#BEC9C4</color>
+    <color name="df_outline">#899390</color>
+    <color name="df_outline_variant">#2A4B43</color>
+    <color name="df_card">#151D1B</color>
+    <color name="df_input">#111917</color>
+    <color name="df_error">#FFB4AB</color>
+</resources>

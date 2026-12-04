@@ -1,1 +1,12 @@
-obj-m += df_self.o df_stager.o
+# kbuild entry for the external build (make -C $KDIR M=$PWD).
+#
+# df_stager stores through a raw vmlinux address, so it is only built when
+# the selected firmware profile (scripts/firmware.conf) carries one that was
+# measured on that exact build. df_self's scan needs no per-build address.
+S21_MODULE_ROOT := $(abspath $(src)/..)
+S21_SELINUX_STATE_ADDR := $(shell sh $(S21_MODULE_ROOT)/scripts/firmware-var.sh S21_SELINUX_STATE_ADDR)
+
+obj-m += df_self.o
+ifneq ($(S21_SELINUX_STATE_ADDR),)
+obj-m += df_stager.o
+endif
