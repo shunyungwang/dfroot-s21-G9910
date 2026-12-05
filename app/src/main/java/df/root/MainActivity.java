@@ -93,8 +93,14 @@ public class MainActivity extends AppCompatActivity implements IReporter {
         // Firmware guard: vermagic and every stored kernel address in this
         // port belong to ONE stock build (scripts/firmware.conf). Say which
         // build is running instead of trusting the packaged strings.
-        if (!BuildConfig.EXPECTED_PDA.equals(Build.DISPLAY)
-                || !BuildConfig.EXPECTED_MODEL.equals(Build.MODEL)) {
+        // Build.DISPLAY is "<platform build>.<PDA>" on this device
+        // (AP3A.240905.015.A2.G9910ZHSGHZB1) and the bare PDA on others, so
+        // the PDA is compared as a suffix; only the PDA identifies the build
+        // whose kernel addresses were measured.
+        String display = Build.DISPLAY == null ? "" : Build.DISPLAY;
+        boolean pdaMatch = display.equals(BuildConfig.EXPECTED_PDA)
+                || display.endsWith("." + BuildConfig.EXPECTED_PDA);
+        if (!pdaMatch || !BuildConfig.EXPECTED_MODEL.equals(Build.MODEL)) {
             report(getString(R.string.firmware_warn, BuildConfig.EXPECTED_MODEL,
                     BuildConfig.EXPECTED_PDA, Build.MODEL, Build.DISPLAY));
         } else {
