@@ -4,7 +4,7 @@
 #
 # Why this exists ("root works, then the phone reboots itself after a few
 # minutes"):
-
+#
 #  * The exploit writes through spliced page-cache pages. Round-0 verify
 #    mismatches mean some blocks landed on pages it did not intend to touch
 #    (the "stray" victims). When such a page belongs to zram's writeback
@@ -14,44 +14,101 @@
 #  * A task blocked on such a page (or on the module load) can also be
 #    killed by the lockup/hung-task watchdogs, which Samsung arms with
 #    *_panic=1, so they reset the device instead of warning.
+#  * Those knobs are also re-armed by init on later property triggers, which
+#    is why one write right after insmod is not enough: `--watch` keeps
+#    putting them back for the first 20 minutes, exactly the window in which
+#    the reset used to happen.
 #
 # Nothing here touches the exploit or the KernelSU module; it only
 #   - stops NEW zram evictions (writeback_limit=0) and new swap-out
-#     (swappiness=0), so no fresh "mine" is planted, and
-#   - turns the reboot-on-warning watchdog paths into plain warnings.
+#     (swappiness=0), so no fresh "mine" is planted,
+#   - turns the reboot-on-warning watchdog paths into plain warnings, and
+#   - disables the lockup detectors entirely (watchdog_thresh=0), because a
+#     detector that cannot fire cannot reset the phone.
 #
-# The cost of the second part is honest: if the kernel really does lock up,
-# the phone now hangs instead of rebooting itself (hold Power+Vol-Down to
-# recover) - check /data/adb/ksu/log/last-boot.txt for the trigger.
+# The cost of the last part is honest: if the kernel really does lock up, the
+# phone now hangs instead of rebooting itself (hold Power+Vol-Down to
+# recover) - check /sdcard/Download/dfroot-last-boot.txt for the trigger.
 
-log() { echo "harden: $1"; }
+LOGDIR=/data/adb/ksu/log
+LOG=$LOGDIR/hardening.log
+WPID=$LOGDIR/.harden-watch.pid
+mkdir -p "$LOGDIR" 2>/dev/null
 
-w() { # w <path> <value>
-    if [ ! -e "$1" ]; then
-        log "skip $1 (absent)"
-        return 0
-    fi
-    if echo "$2" > "$1" 2>/dev/null; then
-        log "$1 = $2"
-    else
-        log "FAILED $1 = $2"
-    fi
+log() { echo "harden: $1"; [ -n "$QUIET" ] || echo "$(date '+%H:%M:%S') $1" >> "$LOG" 2>/dev/null; }
+
+# Every knob this script owns: <sysctl path>=<value>. Missing paths are
+# skipped (older/newer kernels differ), failed writes are reported.
+KNOBS="
+/sys/block/zram0/writeback_limit=0
+/proc/sys/vm/swappiness=0
+/proc/sys/vm/panic_on_oom=0
+/proc/sys/kernel/panic_on_warn=0
+/proc/sys/kernel/panic_on_oops=0
+/proc/sys/kernel/panic=0
+/proc/sys/kernel/hung_task_panic=0
+/proc/sys/kernel/hung_task_timeout_secs=0
+/proc/sys/kernel/softlockup_panic=0
+/proc/sys/kernel/hardlockup_panic=0
+/proc/sys/kernel/nmi_watchdog=0
+/proc/sys/kernel/watchdog_thresh=0
+"
+
+# zram can expose more than zram0; hit every instance that exists.
+for z in /sys/block/zram*/writeback_limit; do
+    [ -e "$z" ] && KNOBS="$KNOBS
+$z=0"
+done
+
+apply() {
+    changed=0
+    failed=0
+    for kv in $KNOBS; do
+        p=${kv%=*}
+        v=${kv#*=}
+        [ -e "$p" ] || continue
+        cur=$(cat "$p" 2>/dev/null)
+        [ "$cur" = "$v" ] && continue
+        if echo "$v" > "$p" 2>/dev/null; then
+            changed=$((changed + 1))
+            [ -n "$QUIET" ] || log "$p: ${cur:-?} -> $v"
+        else
+            failed=$((failed + 1))
+            [ -n "$QUIET" ] || log "FAILED $p = $v"
+        fi
+    done
+    [ "$failed" -eq 0 ] || log "$failed knobs could not be written"
 }
 
-# 1) zram: no new evictions of compressed pages to the backing device.
-#    (Existing bdev pages stay mines; this stops planting more.)
-for z in /sys/block/zram*/writeback_limit; do
-    [ -e "$z" ] && w "$z" 0
-done
-w /proc/sys/vm/swappiness 0
+# --- watcher: re-apply for 20 minutes, silently --------------------------
+if [ "$1" = "--watch" ]; then
+    QUIET=1
+    i=0
+    while [ "$i" -lt 120 ]; do
+        apply
+        sleep 10
+        i=$((i + 1))
+    done
+    log "watcher finished after 20 min"
+    rm -f "$WPID" 2>/dev/null
+    exit 0
+fi
 
-# 2) Keep the device alive instead of letting a watchdog reset it.
-w /proc/sys/kernel/panic_on_warn 0
-w /proc/sys/kernel/hung_task_panic 0
-w /proc/sys/kernel/softlockup_panic 0
-w /proc/sys/kernel/hardlockup_panic 0
-w /proc/sys/vm/panic_on_oom 0
+# --- one-shot: apply, report, then leave the watcher behind --------------
+log "== harden start (boot $(cat /proc/sys/kernel/random/boot_id 2>/dev/null))"
+apply
+log "state wb_limit=$(cat /sys/block/zram0/writeback_limit 2>/dev/null) swappiness=$(cat /proc/sys/vm/swappiness 2>/dev/null) watchdog_thresh=$(cat /proc/sys/kernel/watchdog_thresh 2>/dev/null) panic_on_warn=$(cat /proc/sys/kernel/panic_on_warn 2>/dev/null) hung_task_panic=$(cat /proc/sys/kernel/hung_task_panic 2>/dev/null)"
+cp "$LOG" /sdcard/Download/dfroot-hardening.txt 2>/dev/null
 
-# 3) One-line state so the app console shows whether it actually took.
-log "zram wb_limit=$(cat /sys/block/zram0/writeback_limit 2>/dev/null) swappiness=$(cat /proc/sys/vm/swappiness 2>/dev/null) hung_task_panic=$(cat /proc/sys/kernel/hung_task_panic 2>/dev/null)"
+if [ -f "$WPID" ] && kill -0 "$(cat "$WPID" 2>/dev/null)" 2>/dev/null; then
+    log "watcher already running (pid $(cat "$WPID" 2>/dev/null))"
+else
+    if command -v nohup >/dev/null 2>&1; then
+        nohup sh "$0" --watch >/dev/null 2>&1 &
+    else
+        sh "$0" --watch >/dev/null 2>&1 &
+    fi
+    echo $! > "$WPID"
+    log "watcher started (pid $!)"
+fi
 log done

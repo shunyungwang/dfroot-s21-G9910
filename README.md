@@ -208,28 +208,38 @@ symbol scan) is discovered at runtime and is build-agnostic.
   `/data/adb/ksu/bin/ksud` and symlinks to `/data/adb/ksud`. The older `manager/`
   and `KernelSU-NEW/` trees are previous generations, kept for reference.
 - **Post-root hardening** (`app/src/main/assets/dfharden.sh`, deployed to
-  `/data/adb/ksu/dfharden.sh`, run by `Load KernelSU` right after `insmod`):
-  closes zram writeback (`writeback_limit=0`) and sets `swappiness=0` so no new
-  "mine" page is planted on the zram backing device, and turns the
-  reboot-on-warning watchdog paths (`panic_on_warn`, `hung_task_panic`,
-  `softlockup_panic`, `hardlockup_panic`, `panic_on_oom`) into plain warnings.
-  The same hardening used to live only in `dfmod/df_self.c`, which is *not* the
-  module this port loads (`lkm/dirtyfrag.c` is), so it never ran.
-- **Soft restart** (`ksud soft-reboot`): emulated userspace reboot (`stop` →
-  `start`) that keeps the LKM and its root alive. `soft_reboot.rs` resolves
-  `/system/bin/stop|start` itself, refuses to run without uid 0 / a matching
-  UAPI, keeps going when `switch_mnt_ns(1)` fails, always runs `start` (even
-  when `post-fs-data` failed), replays `mrun.sh services` afterwards (the
-  kernel answers `EVENT_SERVICES` with "skip" on this port), and writes every
-  step to `/data/adb/ksu/log/soft-reboot.log`. Success is judged by the
-  `system_server` pid and not by `stop`'s exit status: `stop` returns 0 even in
-  a domain that may not set `ctl.*` properties (the previous log stopped right
-  at `stop:` with nothing restarted). If `system_server` is still alive after
-  `stop`, its pid is SIGKILLed and init restarts zygote — the same thing a
-  system_server crash does; if the pid never disappears, the log says so
-  instead of pretending the soft reboot happened. `stop`/`start` output and
-  the SELinux domain (`/proc/self/attr/current`) go into the same log. The
-  manager surfaces a refusal (toast) instead of ignoring the exit status.
+  `/data/adb/ksu/dfharden.sh`, run by `Load KernelSU` right after `insmod`, and
+  again after `mrun mounts` and after `mrun services`): closes zram writeback
+  (`writeback_limit=0`) and sets `swappiness=0` so no new "mine" page is
+  planted on the zram backing device, turns the reboot-on-warning watchdog
+  paths into plain warnings (`panic_on_warn`, `panic_on_oops`, `panic`,
+  `hung_task_panic`, `hung_task_timeout_secs=0`, `softlockup_panic`,
+  `hardlockup_panic`, `panic_on_oom`) and disables the lockup detectors
+  themselves (`watchdog_thresh=0`, `nmi_watchdog=0`). A one-shot write was not
+  enough: init re-arms some of these on later property triggers, so the script
+  leaves a `--watch` loop behind for 20 minutes (single instance via
+  `/data/adb/ksu/log/.harden-watch.pid`), which is exactly the window in which
+  the device used to reset itself. Every write and its before/after value goes
+  to `/data/adb/ksu/log/hardening.log`, copied to
+  `/sdcard/Download/dfroot-hardening.txt`. The same hardening used to live only
+  in `dfmod/df_self.c`, which is *not* the module this port loads
+  (`lkm/dirtyfrag.c` is), so it never ran.
+- **Soft restart** (`ksud soft-reboot`): framework restart that keeps the LKM
+  and its root alive. Pressing it must be immediate, so the fast path is a
+  plain `SIGKILL` of `system_server`: init restarts zygote, which is the same
+  path a system_server crash takes, and the screen reacts within a second.
+  `stop`/`start` is now only the fallback for a domain where the signal is
+  refused, and its 15 s budget is spent only in that case — the previous flow
+  spent up to 30 s on a `stop` that could do nothing plus several seconds
+  collecting services through `waitsys`, which is why the button looked frozen.
+  Success is judged by the `system_server` pid changing, never by `stop`'s exit
+  status (`stop` returns 0 even where `ctl.*` cannot be set). Once the framework
+  is back, `mrun.sh services` is started *detached* (the kernel answers
+  `EVENT_SERVICES` with "skip" on this port) so it cannot delay the caller.
+  Every step, the SELinux domain (`/proc/self/attr/current`) and the `stop`/
+  `start` output go to `/data/adb/ksu/log/soft-reboot.log`; if the framework
+  never goes down, the log says so instead of pretending. The manager surfaces
+  a refusal (toast) instead of ignoring the exit status.
 - **Boot chain**: BOOT_COMPLETED posts a full-screen notification only — exploit
   and load run *exclusively* with the activity window open (background load =
   panic/Odin risk). Foreground guard aborts `insmod` if the window closes.
