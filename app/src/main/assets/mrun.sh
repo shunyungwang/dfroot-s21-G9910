@@ -159,6 +159,9 @@ inject_apex_cacerts() {
     for mod in "$MODDIR"/*; do
         [ -d "$mod" ] || continue
         [ -f "$mod/disable" ] && continue
+        # KernelSU's manager marks removals until the next reboot. Do not
+        # remount or run services for a module that is already queued to go.
+        [ -f "$mod/remove" ] && continue
         if ls "$mod"/system/etc/security/cacerts/* 2>/dev/null | grep -q .; then
             need=1; break
         fi
@@ -273,6 +276,7 @@ each_module() {
     for mod in "$MODDIR"/*; do
         [ -d "$mod" ] || continue
         [ -f "$mod/disable" ] && continue
+        [ -f "$mod/remove" ] && continue
         if [ -n "$2" ] && [ "$(basename "$mod")" != "$2" ]; then continue; fi
         case "$1" in
             mounts)
@@ -403,7 +407,7 @@ ensure_init_ns() {
     fi
 }
 case "$1" in
-    mounts|services|unmount|unmount-one|mount-one|boot)
+    mounts|services|unmount|unmount-one|mount-one|boot|refresh|refresh-mounts)
         ensure_init_ns "$@"
         ;;
 esac
@@ -448,15 +452,26 @@ case "$1" in
                   rel=${f#./}
                   dst=$(sys_dst "$rel")
                   [ -e "$dst" ] || dst=$(dirname "$dst")
-                  # dosya tekil bagli degilse kapsayan dizin bagi da gecer
-                  grep -q " $dst " /proc/mounts 2>/dev/null \
-                      || grep -q " $(dirname "$dst") " /proc/mounts 2>/dev/null \
-                      || echo "$dst" >> "$miss"
+                  # Verify the exact file bind or, for a new file, the
+                  # exact directory mirror bind. Parent mounts such as
+                  # /system must not count as this module's bind.
+                  dstdir=$(dirname "$dst")
+                  if ! awk -v target="$dst" '$2 == target { found=1 } END { exit !found }' /proc/mounts 2>/dev/null; then
+                      mdir="$MIRRORDIR/$(basename "$mod")$dstdir"
+                      if [ -f "$mdir/.mrun" ]; then
+                          awk -v target="$dstdir" '$2 == target { found=1 } END { exit !found }' /proc/mounts 2>/dev/null \
+                              || echo "$dstdir" >> "$miss"
+                      else
+                          echo "$dst" >> "$miss"
+                      fi
+                  fi
               done )
         done
         if [ -s "$miss" ]; then
-            log "- WARNING: mounts that did not stick (retry or reboot):"
+            log "- ERROR: mounts that did not stick:"
             cat "$miss" | head -10
+            rm -f "$miss"
+            exit 1
         else
             log "- Mounts verified OK"
         fi
@@ -546,9 +561,35 @@ case "$1" in
         # boot zinciri girisi: temizlik + mounts + services (+ PATH su)
         log "stage boot"
         boot_cleanup
+        # Complete removals queued by the manager before scanning modules.
+        for mod in "$MODDIR"/*; do
+            [ -d "$mod" ] && [ -f "$mod/remove" ] || continue
+            id=${mod##*/}
+            log "processing pending removal $id"
+            sh "$0" uninstall "$id"
+        done
         ensure_path_su
         sh "$0" mounts
         sh "$0" services
+        ;;
+    refresh-mounts)
+        # Apply pending module changes before zygote restarts so its new
+        # processes inherit the refreshed mount view.
+        log "stage refresh-mounts"
+        for mod in "$MODDIR"/*; do
+            [ -d "$mod" ] && [ -f "$mod/remove" ] || continue
+            id=${mod##*/}
+            log "processing pending removal $id"
+            sh "$0" uninstall "$id" || exit 1
+        done
+        sh "$0" unmount || exit 1
+        sh "$0" mounts || exit 1
+        log "refresh-mounts complete"
+        ;;
+    refresh)
+        # Compatibility entry point: refresh mounts, then services.
+        sh "$0" refresh-mounts || exit 1
+        sh "$0" services || exit 1
         ;;
     unmount)
         # hepsi: SADECE bizim listemizdekileri coz
@@ -559,6 +600,7 @@ case "$1" in
         peel_mount /apex/com.android.conscrypt/cacerts
         [ -f "$MOUNTLIST" ] || { log "nothing mounted"; exit 0; }
         tmp="$MOUNTLIST.new"
+        failed=0
         rm -f "$tmp"; touch "$tmp"
         while IFS='|' read -r m _id; do
             [ -n "$m" ] || continue
@@ -566,9 +608,11 @@ case "$1" in
             peel_mount "$m" && log "unmounted $m" || {
                 echo "$m${_id:+|$_id}" >> "$tmp"
                 log "unmount FAILED (kept) $m"
+                failed=1
             }
         done < "$MOUNTLIST"
         mv "$tmp" "$MOUNTLIST"
+        [ "$failed" = 0 ] || exit 1
         ;;
     unmount-one)
         # $2 = modid: sadece o modulun bind'lerini coz

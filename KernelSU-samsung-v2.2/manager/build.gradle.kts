@@ -22,7 +22,9 @@ fun getGitCommitCount(): Int {
 
 fun getGitDescribe(): String {
     val process = Runtime.getRuntime().exec(arrayOf("git", "describe", "--tags", "--always"))
-    return process.inputStream.bufferedReader().use { it.readText().trim() }
+    val description = process.inputStream.bufferedReader().use { it.readText().trim() }
+    val exitCode = process.waitFor()
+    return description.takeIf { exitCode == 0 && it.isNotBlank() } ?: "samsung-g9910-v2.2"
 }
 
 // This checkout is not a git repository, so both the git-derived values have

@@ -13,8 +13,9 @@ use prop_rs_android::{resetprop::ResetProp, sys_prop};
 use rustix::process::{chdir, getuid};
 
 use crate::{
-    init_event::{on_boot_completed, on_services},
+    init_event::on_boot_completed,
     ksucalls,
+    module::{handle_updated_modules, prune_modules, regenerate_preinit_rc},
     utils::{self, switch_mnt_ns},
 };
 
@@ -24,18 +25,15 @@ const SOFT_REBOOT_LOG: &str = "/data/adb/ksu/log/soft-reboot.log";
 
 /// On this port mrun.sh owns the module mounts/services stage, which is why the
 /// kernel answers EVENT_SERVICES with "skip" (see
-/// kernel-ksu/supercall/dispatch.c). After a framework restart that stage has
-/// to be replayed by hand, otherwise module services stay dead until a real
-/// reboot.
+/// kernel-ksu/supercall/dispatch.c). A soft reboot must refresh both mounts and
+/// services, and finish modules marked for removal, to apply manager changes.
 const MRUN_PATH: &str = "/data/adb/ksu/mrun.sh";
 
-/// How long a SIGKILLed system_server may take to disappear.
-const KILL_GRACE: Duration = Duration::from_secs(10);
-/// `stop all` is asynchronous and can take a while on Samsung.
-const STOP_TIMEOUT: Duration = Duration::from_secs(15);
 /// A fresh system_server needs more than the `stop` side: zygote restarts,
 /// services start in sequence.
 const BOOT_TIMEOUT: Duration = Duration::from_secs(120);
+/// Module scripts can take a while; refresh must finish before zygote starts.
+const MODULE_REFRESH_TIMEOUT: Duration = Duration::from_secs(300);
 
 struct StepLog {
     file: Option<File>,
@@ -136,30 +134,61 @@ fn system_server_pids() -> Vec<i32> {
     pids
 }
 
-fn wait_for_no_system_server(timeout: Duration) -> bool {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if system_server_pids().is_empty() {
-            return true;
+/// Find app_process instances that own Android application zygotes. Restarting
+/// system_server alone leaves these alive, so Zygisk modules stay in the old
+/// zygote and are not reloaded after a soft reboot.
+///
+/// Upstream AOSP zygotes keep `--zygote` in their `/proc/<pid>/cmdline` for
+/// life. This Samsung build does not: once the zygote finishes specializing
+/// itself it rewrites argv0 down to a bare process name (`zygote64`/`zygote`),
+/// dropping every flag, so `cmdline` is just that one NUL-terminated token
+/// (observed on SM-G9910, `5.4.274-qgki-...-abG9910ZHSGHZB1`). Matching on
+/// `--zygote` therefore never finds anything here and `soft_reboot()` aborted
+/// every time with "no application zygote processes found". Match the bare
+/// name instead, and still exclude the webview zygote, which is not restarted
+/// by this path (it is a child of the 64-bit zygote and respawns on its own).
+fn zygote_pids() -> Vec<i32> {
+    let mut pids = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return pids;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(|name| name.parse::<i32>().ok()) else {
+            continue;
+        };
+        let Ok(cmdline) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
+            continue;
+        };
+        let cmdline = String::from_utf8_lossy(&cmdline);
+        let args: Vec<&str> = cmdline.split('\0').filter(|arg| !arg.is_empty()).collect();
+        let is_zygote = args.contains(&"--zygote")
+            || args
+                .first()
+                .map(|arg0| {
+                    let base = arg0.rsplit('/').next().unwrap_or(arg0);
+                    base == "zygote" || base == "zygote64" || base == "zygote32"
+                })
+                .unwrap_or(false);
+        let is_webview = args.iter().any(|arg| arg.contains("webview_zygote"));
+        if is_zygote && !is_webview {
+            pids.push(pid);
         }
-        if Instant::now() >= deadline {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(100));
     }
+    pids
 }
 
-fn wait_for_system_server(timeout: Duration) -> Option<Vec<i32>> {
+fn wait_for_restarted_system_server(old: &[i32], timeout: Duration) -> Option<Vec<i32>> {
     let deadline = Instant::now() + timeout;
     loop {
         let pids = system_server_pids();
-        if !pids.is_empty() {
+        if pids.iter().any(|pid| !old.contains(pid)) {
             return Some(pids);
         }
         if Instant::now() >= deadline {
             return None;
         }
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
@@ -226,15 +255,29 @@ fn wait_child(log: &mut StepLog, label: &str, child: &mut Child, timeout: Durati
     }
 }
 
-fn kill9(log: &mut StepLog, pid: i32) {
+fn kill9(log: &mut StepLog, name: &str, pid: i32) -> bool {
     if unsafe { libc::kill(pid, libc::SIGKILL) } == 0 {
-        log.step(&format!("SIGKILL system_server pid {pid}"));
+        log.step(&format!("SIGKILL {name} pid {pid}"));
+        true
     } else {
         log.warn(&format!(
-            "kill({pid}, SIGKILL) failed: {}",
+            "kill {name} pid {pid} failed: {}",
             std::io::Error::last_os_error()
         ));
+        false
     }
+}
+
+fn run_mrun(log: &mut StepLog, command: &str, timeout: Duration) -> bool {
+    let Some(mut child) = spawn_logged(
+        log,
+        &format!("mrun {command}"),
+        Path::new("/system/bin/sh"),
+        &[MRUN_PATH, command],
+    ) else {
+        return false;
+    };
+    wait_child(log, &format!("mrun {command}"), &mut child, timeout)
 }
 
 const fn resetprop() -> ResetProp {
@@ -271,14 +314,9 @@ fn wait_for_boot_completed() -> Result<()> {
     Ok(())
 }
 
-/// Immediate framework restart.
-///
-/// Pressing the button used to spend seconds on the `waitsys` service
-/// collection and up to 30 s waiting for a `stop` that may never do anything,
-/// so the manager looked frozen and nothing visibly happened. system_server is
-/// SIGKILLed first instead: init restarts zygote, which is the same path a
-/// system_server crash takes, and it is visible within a second. `stop`/`start`
-/// stay as a fallback for the case where the signal is refused.
+/// Restart the application zygotes after refreshing modules. Restarting only
+/// system_server leaves the old zygotes alive, so Zygisk modules are not
+/// reloaded even though their service scripts ran.
 pub fn soft_reboot() -> Result<()> {
     let mut log = StepLog::new();
 
@@ -300,12 +338,15 @@ pub fn soft_reboot() -> Result<()> {
         bail!("{error:#}");
     }
 
-    // Only the fallback path needs these; the kill path works without them.
-    let stop = find_tool("stop");
-    let start = find_tool("start");
-    if stop.is_none() || start.is_none() {
-        log.warn("/system/bin/stop|start not found; only the kill path is available");
+    if !Path::new(MRUN_PATH).exists() {
+        let msg = format!("{MRUN_PATH} is missing; refusing a soft reboot without module refresh");
+        log.warn(&msg);
+        bail!(msg);
     }
+
+    // Used only as a recovery attempt if init does not restart system_server
+    // after the zygote processes are killed.
+    let start = find_tool("start");
 
     // --- detach: the calling shell (and the manager) die with the framework.
     utils::daemonize_with(true, || -> Result<()> {
@@ -318,87 +359,93 @@ pub fn soft_reboot() -> Result<()> {
         Ok(())
     })?;
 
-    log.step("restarting framework");
+    log.step("refreshing modules before zygote restart");
     log.step(&format!("context: {}", selinux_context()));
+
+    // A full boot applies install/update/removal before anything else (see
+    // on_post_fs_data): modules_update/<id> is moved onto modules/<id>, then
+    // modules marked `remove` are deleted. A soft reboot skipped both, so a
+    // freshly installed/updated module (e.g. one whose install just copied
+    // its files into modules_update/) stayed on its old, possibly-empty
+    // modules/<id> forever and kept showing "needs reboot" even though
+    // mounts and services were otherwise refreshed successfully.
+    if let Err(error) = handle_updated_modules() {
+        log.warn(&format!("handle updated modules failed: {error:#}"));
+    }
+    if let Err(error) = prune_modules() {
+        log.warn(&format!("prune modules failed: {error:#}"));
+    }
+    if let Err(error) = regenerate_preinit_rc() {
+        log.warn(&format!("regenerate preinit rc failed: {error:#}"));
+    }
+
     let old = system_server_pids();
     log.step(&format!("system_server before: {old:?}"));
+
+    let zygotes = zygote_pids();
+    log.step(&format!("zygote processes before: {zygotes:?}"));
+    if zygotes.is_empty() {
+        log.warn("no application zygote processes found; refusing a partial soft reboot");
+        log.step("done (failed)");
+        unsafe { _exit(1) };
+    }
+
+    // Mount module changes while the old zygotes are still alive. The new
+    // zygotes must inherit the updated mount view before loading Zygisk.
+    if !run_mrun(&mut log, "refresh-mounts", MODULE_REFRESH_TIMEOUT) {
+        log.warn("module mount refresh failed; leaving the current framework running");
+        log.step("done (failed)");
+        unsafe { _exit(1) };
+    }
+
     if let Err(error) = reset_boot_completed() {
         log.warn(&format!("reset sys.boot_completed failed: {error:#}"));
     }
 
-    // --- fast path -------------------------------------------------------
-    for pid in &old {
-        kill9(&mut log, *pid);
-    }
-    let by_kill = !old.is_empty() && wait_for_no_system_server(KILL_GRACE);
-    let mut down = by_kill;
-    if down {
-        log.step("framework is down (SIGKILL)");
-    } else {
-        // --- fallback: graceful stop, only when the signal was refused ----
-        log.warn("SIGKILL did not take effect; falling back to stop/start");
-        if let Some(stop) = stop.as_deref() {
-            let mut child = spawn_logged(&mut log, "stop", stop, &[]);
-            down = wait_for_no_system_server(STOP_TIMEOUT);
-            if let Some(child) = child.as_mut() {
-                wait_child(&mut log, "stop", child, Duration::from_secs(3));
-            }
-        }
-        if down {
-            log.step("framework is down (stop)");
-        }
-    }
-
-    if !down {
-        log.warn("framework is still alive (uid/SELinux?); a real reboot is needed");
+    let killed = zygotes
+        .iter()
+        .filter(|pid| kill9(&mut log, "zygote", **pid))
+        .count();
+    if killed == 0 {
+        log.warn("could not signal any zygote; module code was refreshed but not reloaded");
         if let Err(error) = set_boot_completed("1") {
             log.warn(&format!("restore sys.boot_completed failed: {error:#}"));
         }
-        log.step("done");
-        unsafe { _exit(0) };
+        log.step("done (failed)");
+        unsafe { _exit(1) };
     }
 
-    // A killed system_server comes back on its own (init restarts zygote); only
-    // a `stop` needs the matching `start`.
-    if start.is_some() && !by_kill {
+    log.step(&format!("signalled {killed}/{} zygotes", zygotes.len()));
+    let mut restarted = wait_for_restarted_system_server(&old, BOOT_TIMEOUT);
+    if restarted.is_none() {
+        log.warn("init did not start a new system_server; trying start");
         if let Some(start) = start.as_deref() {
-            let mut child = spawn_logged(&mut log, "start", start, &[]);
-            if let Some(child) = child.as_mut() {
-                wait_child(&mut log, "start", child, Duration::from_secs(30));
+            if let Some(mut child) = spawn_logged(&mut log, "start", start, &[]) {
+                wait_child(&mut log, "start", &mut child, Duration::from_secs(30));
             }
         }
+        restarted = wait_for_restarted_system_server(&old, BOOT_TIMEOUT);
     }
 
-    match wait_for_system_server(BOOT_TIMEOUT) {
+    match restarted {
         Some(pids) => {
             log.step(&format!("framework back: system_server {pids:?}"));
-            // Module service scripts again, but detached: they take minutes and
-            // must not hold the button (or this log) hostage.
-            log.step("services (detached)");
-            if Path::new(MRUN_PATH).exists() {
-                let _ = spawn_logged(
-                    &mut log,
-                    "mrun services",
-                    Path::new("/system/bin/sh"),
-                    &[MRUN_PATH, "services"],
-                );
-            } else {
-                on_services();
-            }
             if let Err(error) = wait_for_boot_completed() {
                 log.warn(&format!("wait for boot completed failed: {error:#}"));
             }
             log.step("boot completed");
+            if !run_mrun(&mut log, "services", MODULE_REFRESH_TIMEOUT) {
+                log.warn("module service scripts did not finish successfully");
+            }
             on_boot_completed();
         }
         None => {
-            log.warn(&format!(
-                "no system_server after {}s; a real reboot is needed to recover",
-                BOOT_TIMEOUT.as_secs()
-            ));
+            log.warn("no replacement system_server after zygote restart; manual recovery is needed");
             if let Err(error) = set_boot_completed("1") {
                 log.warn(&format!("restore sys.boot_completed failed: {error:#}"));
             }
+            log.step("done (failed)");
+            unsafe { _exit(1) };
         }
     }
 

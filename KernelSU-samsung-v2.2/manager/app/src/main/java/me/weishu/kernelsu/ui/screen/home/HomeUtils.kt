@@ -24,7 +24,7 @@ fun getManagerVersion(context: Context): ManagerVersion {
     val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)!!
     val versionCode = PackageInfoCompat.getLongVersionCode(packageInfo)
     return ManagerVersion(
-        versionName = packageInfo.versionName!!,
+        versionName = packageInfo.versionName.orEmpty().ifBlank { "unknown" },
         versionCode = versionCode
     )
 }

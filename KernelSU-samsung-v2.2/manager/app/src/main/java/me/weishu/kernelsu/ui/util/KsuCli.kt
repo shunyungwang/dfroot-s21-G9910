@@ -552,30 +552,38 @@ private fun readMagic(channel: DataSourceChannel): String {
 
 fun reboot(reason: String = "") {
     if (reason == "soft_reboot") {
-        // ksud does its preflight (root, UAPI, stop/start) before it detaches,
-        // so a refusal is visible here instead of the button silently doing
-        // nothing. Details also land in /data/adb/ksu/log/soft-reboot.log.
-        val output = try {
-            withNewRootShell(globalMnt = true) {
-                ShellUtils.fastCmd(
-                    this,
-                    "${getKsuDaemonPath()} soft-reboot 2>&1; echo \"ksu_rc=$?\""
-                )
-            }.trim()
-        } catch (t: Throwable) {
-            "ksu_rc=-1 $t"
-        }
-        Log.i(TAG, "soft-reboot: $output")
-        if (!output.contains("ksu_rc=0")) {
-            val detail = output.replace("ksu_rc=", "rc=").take(300)
-            Handler(Looper.getMainLooper()).post {
-                Toast.makeText(
-                    ksuApp,
-                    ksuApp.getString(R.string.soft_reboot_failed, detail),
-                    Toast.LENGTH_LONG
-                ).show()
+        // This path can wait for module scripts for several minutes and then
+        // restart zygote. Never block the UI thread while ksud does that work.
+        // No "starting..." toast: the user asked for the button to be silent
+        // on the happy path; the failure toast below is kept so a refusal is
+        // still visible instead of looking like a dead button.
+        Thread({
+            val output = try {
+                withNewRootShell(globalMnt = true) {
+                    if (!isRoot) {
+                        "ksu_rc=126 root shell unavailable"
+                    } else {
+                        ShellUtils.fastCmd(
+                            this,
+                            "${getKsuDaemonPath()} soft-reboot 2>&1; echo \"ksu_rc=$?\""
+                        )
+                    }
+                }.trim()
+            } catch (t: Throwable) {
+                "ksu_rc=-1 $t"
             }
-        }
+            Log.i(TAG, "soft-reboot: $output")
+            if (!output.contains("ksu_rc=0")) {
+                val detail = output.replace("ksu_rc=", "rc=").take(300)
+                Handler(Looper.getMainLooper()).post {
+                    Toast.makeText(
+                        ksuApp,
+                        ksuApp.getString(R.string.soft_reboot_failed, detail),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }, "ksu-soft-reboot").start()
         return
     }
     val shell = getRootShell()
