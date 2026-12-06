@@ -26,6 +26,10 @@ import java.util.concurrent.Executors;
 public class MainActivity extends AppCompatActivity implements IReporter {
 
     private static final String TAG = "dfroot";
+    /* mounts/services log a line every 15s for several minutes and the whole
+     * run is appended to one TextView; left unbounded it is the biggest thing
+     * this process holds and the layout pass gets slower with every line. */
+    private static final int MAX_OUTPUT_CHARS = 60000;
 
     private ActivityMainBinding binding;
     private final Handler mMain = new Handler(Looper.getMainLooper());
@@ -40,6 +44,11 @@ public class MainActivity extends AppCompatActivity implements IReporter {
         Log.i(TAG, msg.trim());
         mMain.post(() -> {
             binding.outputView.append(msg);
+            CharSequence text = binding.outputView.getText();
+            if (text.length() > MAX_OUTPUT_CHARS) {
+                binding.outputView.setText(
+                        text.subSequence(text.length() - MAX_OUTPUT_CHARS, text.length()));
+            }
             binding.outputScroll.post(() -> binding.outputScroll.fullScroll(View.FOCUS_DOWN));
         });
     }

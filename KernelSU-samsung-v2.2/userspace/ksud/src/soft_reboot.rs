@@ -305,13 +305,19 @@ fn reset_boot_completed() -> Result<()> {
     set_boot_completed("0")
 }
 
-fn wait_for_boot_completed() -> Result<()> {
+/// Returns `true` when the framework flipped the prop, `false` when the timeout
+/// ran out. There is no unbounded wait: a framework that comes up without ever
+/// setting `sys.boot_completed` (observed when a module kills a service during
+/// startup) used to park this process here forever, and the module services at
+/// the end of the restart never ran until the next real boot.
+fn wait_for_boot_completed(timeout: Duration) -> Result<bool> {
     sys_prop::init().context("Failed to initialize system property API")?;
     let rp = resetprop();
-    info!("waiting for boot complete");
-    rp.wait("sys.boot_completed", Some("0"), None)
+    info!("waiting for boot complete (max {}s)", timeout.as_secs());
+    let changed = rp
+        .wait("sys.boot_completed", Some("0"), Some(timeout))
         .context("wait for sys.boot_completed failed")?;
-    Ok(())
+    Ok(changed)
 }
 
 /// Restart the application zygotes after refreshing modules. Restarting only
@@ -430,10 +436,15 @@ pub fn soft_reboot() -> Result<()> {
     match restarted {
         Some(pids) => {
             log.step(&format!("framework back: system_server {pids:?}"));
-            if let Err(error) = wait_for_boot_completed() {
-                log.warn(&format!("wait for boot completed failed: {error:#}"));
+            match wait_for_boot_completed(BOOT_TIMEOUT) {
+                Ok(true) => log.step("boot completed"),
+                // Not a reason to skip the services below: they are what the
+                // user asked for, and the framework is already up.
+                Ok(false) => log.warn(
+                    "sys.boot_completed did not flip within the timeout; starting module services anyway",
+                ),
+                Err(error) => log.warn(&format!("wait for boot completed failed: {error:#}")),
             }
-            log.step("boot completed");
             if !run_mrun(&mut log, "services", MODULE_REFRESH_TIMEOUT) {
                 log.warn("module service scripts did not finish successfully");
             }

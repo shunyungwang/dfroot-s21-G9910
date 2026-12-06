@@ -30,7 +30,11 @@ class HomeViewModel(
     private val settingsRepo: SettingsRepository = SettingsRepositoryImpl()
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(buildState())
+    // The first state is built without probing root: probing builds a shell
+    // (fork + exec + root check) and this runs on the main thread when the
+    // screen is created. HomeScreen refreshes on resume, which does the probe
+    // on Dispatchers.IO and corrects the state before it matters.
+    private val _uiState = MutableStateFlow(buildState(probeRoot = false))
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     fun refresh() {
@@ -44,14 +48,14 @@ class HomeViewModel(
         }
     }
 
-    private fun buildState(): HomeUiState {
+    private fun buildState(probeRoot: Boolean = true): HomeUiState {
         val kernelVersion = getKernelVersion()
         val isManager = Natives.isManager
         val ksuVersion = if (isManager) Natives.version else null
         val kernelUAPIVersion = if (isManager) Natives.kernelUAPIVersion else null
         val managerUAPIVersion = Natives.managerUAPIVersion
         val lkmMode = ksuVersion?.let { if (kernelVersion.isGKI()) Natives.isLkmMode else null }
-        val isRootAvailable = rootAvailable()
+        val isRootAvailable = if (probeRoot) rootAvailable() else false
         val managerVersion = getManagerVersion(ksuApp)
 
         return HomeUiState(

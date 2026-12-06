@@ -54,20 +54,51 @@ data class FlashResult(val code: Int, val err: String, val showReboot: Boolean) 
 }
 
 object KsuCli {
-    val SHELL: Shell = createRootShell()
-    val GLOBAL_MNT_SHELL: Shell = createRootShell(true)
+    // Root on this port is temporary and shows up *after* the manager has been
+    // opened (Launch Root -> Load KernelSU), so a shell created at startup is
+    // often a plain `sh` for the rest of the process lifetime. A cached
+    // non-root shell is therefore dropped and rebuilt; a working one is reused.
+    //
+    // Two rules keep that from becoming its own problem:
+    //  * the rebuilt shell is cached again (it used to be thrown away, so every
+    //    call while root was missing spawned another `su`/`sh` process),
+    //  * a failed rebuild is rate limited, because a single screen asks for the
+    //    shell many times and each rebuild is a fork+exec on the calling thread.
+    private const val PROBE_COOLDOWN_MS = 3000L
+
+    @Volatile
+    private var shell: Shell? = null
+
+    @Volatile
+    private var globalMntShell: Shell? = null
+
+    @Volatile
+    private var lastProbeAt = 0L
+
+    val SHELL: Shell
+        get() = rootShell(false)
+
+    val GLOBAL_MNT_SHELL: Shell
+        get() = rootShell(true)
+
+    @Synchronized
+    fun rootShell(globalMnt: Boolean = false): Shell {
+        val cached = if (globalMnt) globalMntShell else shell
+        if (cached != null) {
+            val isRoot = runCatching { cached.isRoot }.getOrDefault(false)
+            if (isRoot) return cached
+            if (SystemClock.elapsedRealtime() - lastProbeAt < PROBE_COOLDOWN_MS) {
+                return cached
+            }
+        }
+        val fresh = createRootShell(globalMnt)
+        if (globalMnt) globalMntShell = fresh else shell = fresh
+        lastProbeAt = SystemClock.elapsedRealtime()
+        return fresh
+    }
 }
 
-fun getRootShell(globalMnt: Boolean = false): Shell {
-    val cached = if (globalMnt) KsuCli.GLOBAL_MNT_SHELL else KsuCli.SHELL
-    // Root on this port is temporary and shows up *after* the manager has been
-    // opened (Launch Root -> Load KernelSU), so the shell cached at startup is
-    // often a plain `sh` for the rest of the process lifetime. The manager then
-    // keeps reporting "cannot get root" until it is force-stopped. A cached
-    // non-root shell is therefore dropped and rebuilt; a working one is reused.
-    if (cached.isRoot) return cached
-    return createRootShell(globalMnt)
-}
+fun getRootShell(globalMnt: Boolean = false): Shell = KsuCli.rootShell(globalMnt)
 
 inline fun <T> withNewRootShell(
     globalMnt: Boolean = false,
